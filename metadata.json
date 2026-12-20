@@ -1,0 +1,6 @@
+{
+  "name": "Живое Слово",
+  "description": "Читалка русской классики и генератор новых романов с озвучкой TTS для улучшения речи, дикции и навыков общения в дизайне Material 3 Expressive.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
