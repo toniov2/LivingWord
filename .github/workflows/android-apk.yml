@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       create_release:
-        description: 'Создать или обновить GitHub Release с готовыми APK?'
+        description: 'Создать или обновить GitHub Release с APK?'
         type: boolean
         required: true
         default: true
@@ -52,10 +52,12 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
         with:
-          packages: 'platform-tools platforms;android-37.0 build-tools;36.0.0'
+          packages: 'platform-tools'
 
-      - name: Accept Android SDK licenses
-        run: yes | sdkmanager --licenses > /dev/null 2>&1 || true
+      - name: Accept Android SDK licenses and prepare platforms
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "platform-tools" "platforms;android-37.0" "build-tools;36.0.0" > /dev/null 2>&1 || true
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -84,17 +86,26 @@ jobs:
             echo "KEYSTORE_PATH=$GITHUB_WORKSPACE/my-upload-key.jks" >> "$GITHUB_ENV"
             echo "STORE_PASSWORD=${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=${{ secrets.ANDROID_KEY_PASSWORD }}" >> "$GITHUB_ENV"
-          else
+          elif [ -f "my-upload-key.jks.base64" ]; then
+            base64 -d my-upload-key.jks.base64 > "$GITHUB_WORKSPACE/my-upload-key.jks"
+            echo "KEYSTORE_PATH=$GITHUB_WORKSPACE/my-upload-key.jks" >> "$GITHUB_ENV"
+            echo "STORE_PASSWORD=android" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=android" >> "$GITHUB_ENV"
+          elif [ ! -f "my-upload-key.jks" ]; then
             keytool -genkeypair -v \
-              -keystore "$GITHUB_WORKSPACE/ci-upload-key.jks" \
+              -keystore "$GITHUB_WORKSPACE/my-upload-key.jks" \
               -alias upload \
               -keyalg RSA -keysize 2048 -validity 3650 \
-              -storepass ci_android_pass \
-              -keypass ci_android_pass \
+              -storepass android \
+              -keypass android \
               -dname "CN=ZhivoeSlovo, OU=CI, O=ZhivoeSlovo, L=Moscow, C=RU"
-            echo "KEYSTORE_PATH=$GITHUB_WORKSPACE/ci-upload-key.jks" >> "$GITHUB_ENV"
-            echo "STORE_PASSWORD=ci_android_pass" >> "$GITHUB_ENV"
-            echo "KEY_PASSWORD=ci_android_pass" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PATH=$GITHUB_WORKSPACE/my-upload-key.jks" >> "$GITHUB_ENV"
+            echo "STORE_PASSWORD=android" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=android" >> "$GITHUB_ENV"
+          else
+            echo "KEYSTORE_PATH=$GITHUB_WORKSPACE/my-upload-key.jks" >> "$GITHUB_ENV"
+            echo "STORE_PASSWORD=android" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=android" >> "$GITHUB_ENV"
           fi
 
       - name: Prepare Secrets Configuration (.env)
@@ -105,13 +116,17 @@ jobs:
             touch .env
           fi
 
-      - name: Run Unit Tests
+      - name: Run Unit & Robolectric Tests
         run: ./gradlew :app:testDebugUnitTest --stacktrace
 
       - name: Build Debug APK
         run: ./gradlew :app:assembleDebug --stacktrace
 
       - name: Build Release APK
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || 'android' }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || 'android' }}
         run: ./gradlew :app:assembleRelease --stacktrace
 
       - name: Upload Debug APK Artifact
@@ -137,22 +152,31 @@ jobs:
         if: |
           github.event_name == 'release' ||
           (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
-          (github.event_name == 'workflow_dispatch' && inputs.create_release)
+          (github.event_name == 'workflow_dispatch' && (inputs.create_release == true || inputs.create_release == 'true'))
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          REF: ${{ github.ref }}
+          INPUT_TAG: ${{ inputs.version_tag }}
+          INPUT_TITLE: ${{ inputs.release_title }}
+          INPUT_NOTES: ${{ inputs.custom_notes }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_TITLE: ${{ github.event.release.name }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.version_tag }}" ]; then
-            TAG="${{ inputs.version_tag }}"
-          elif [ "${{ github.event_name }}" = "release" ] && [ -n "${{ github.event.release.tag_name }}" ]; then
-            TAG="${{ github.event.release.tag_name }}"
-          elif [ "${{ github.event_name }}" = "push" ] && [[ "${{ github.ref }}" == refs/tags/* ]]; then
-            TAG="${{ github.ref_name }}"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          elif [ "$EVENT_NAME" = "release" ] && [ -n "$RELEASE_TAG" ]; then
+            TAG="$RELEASE_TAG"
+          elif [ "$EVENT_NAME" = "push" ] && [[ "$REF" == refs/tags/* ]]; then
+            TAG="$REF_NAME"
           else
             TAG="v1.0.0"
           fi
 
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.release_title }}" ]; then
-            TITLE="${{ inputs.release_title }}"
-          elif [ "${{ github.event_name }}" = "release" ] && [ -n "${{ github.event.release.name }}" ]; then
-            TITLE="${{ github.event.release.name }}"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "$INPUT_TITLE" ]; then
+            TITLE="$INPUT_TITLE"
+          elif [ "$EVENT_NAME" = "release" ] && [ -n "$RELEASE_TITLE" ]; then
+            TITLE="$RELEASE_TITLE"
           else
             TITLE="Живое Слово ${TAG} — Классическая библиотека и выразительная речь"
           fi
@@ -178,28 +202,14 @@ jobs:
 > **Классическая русская и мировая литература, наука и живая выразительная речь в формате настоящей книги на Android.**
 
 ---
-EOF
 
-          sed -i "s/TAG_PLACEHOLDER/${TAG}/g" release-assets/release_body.md
-
-          CUSTOM_NOTES="${{ inputs.custom_notes }}"
-          if [ -n "$CUSTOM_NOTES" ]; then
-            cat << EOF >> release-assets/release_body.md
-
-### 📝 Заметки к выпуску:
-${CUSTOM_NOTES}
-
----
-EOF
-          fi
-
-          cat << 'EOF' >> release-assets/release_body.md
+<!-- CUSTOM_NOTES -->
 
 ### ✨ Главные возможности и новшества этой версии:
 
 * 📚 **Золотая библиотека шедевров:**
   * Более **50+ великих произведений** русской и мировой литературы: *«Война и мир»*, *«Анна Каренина»*, *«Братья Карамазовы»*, *«Преступление и наказание»*, *«Граф Монте-Кристо»*, *«Отцы и дети»*, *«Мёртвые души»*, повести Пушкина, рассказы Чехова и Толстого, научные труды Циолковского и Сеченова.
-  * Надёжный загрузчик многотомных произведений из Русской Викитеки и Project Gutenberg — главы скачиваются полностью, без ограничений в 2–3 страницы, с чистой типографикой без HTML-мусора.
+  * Загрузчик многотомных произведений из Русской Викитеки и Project Gutenberg — главы скачиваются полностью, без ограничений в 2–3 страницы, с чистой типографикой без лишних технических меток.
 
 * 📖 **Планшетный ридер в духе Apple Books (iOS 6):**
   * Полноэкранный **двухстраничный книжный разворот** на планшетах с мягким 3D-изгибом страниц при перелистывании.
@@ -213,7 +223,7 @@ EOF
 
 * 🎙 **Выразительная интонационная озвучка (TTS):**
   * Синтез речи с естественной фразовой интонацией: вопросы выделяются повышением тона, восклицания звучат ярче, многоточия — мягче с паузой вдоха.
-  * Очистка от номеров сносок и раскрытие аббревиатур перед озвучиванием.
+  * Очистка от номеров сносок и раскрытие сокращений перед озвучиванием.
 
 * 🌐 **ИИ-переводчик и оформление страниц:**
   * Быстрый перевод иностранных вставок (французский язык в *«Войне и мире»*) прямо внутри ридера — работает как офлайн, так и через Firebase AI Logic.
@@ -251,22 +261,37 @@ CHECKSUMS_PLACEHOLDER
 4. Нажмите **«Установить»** и запустите приложение.
 EOF
 
-          sed -i "s/TAG_PLACEHOLDER/${TAG}/g" release-assets/release_body.md
+          export TAG
           python3 -c "
+import os
+tag = os.environ.get('TAG', 'v1.0.0')
+notes = os.environ.get('INPUT_NOTES', '')
+try:
+    with open('release-assets/sha256sums.txt', 'r') as f:
+        sums = f.read().strip()
+except Exception:
+    sums = ''
+
 with open('release-assets/release_body.md', 'r') as f:
-    c = f.read()
-with open('release-assets/sha256sums.txt', 'r') as f:
-    sums = f.read()
-c = c.replace('CHECKSUMS_PLACEHOLDER', sums.strip())
+    body = f.read()
+
+body = body.replace('TAG_PLACEHOLDER', tag)
+body = body.replace('CHECKSUMS_PLACEHOLDER', sums if sums else 'Хэши сформированы при сборке')
+
+if notes.strip():
+    body = body.replace('<!-- CUSTOM_NOTES -->', f'### 📝 Заметки к выпуску:\n{notes.strip()}\n\n---\n')
+else:
+    body = body.replace('<!-- CUSTOM_NOTES -->\n', '')
+
 with open('release-assets/release_body.md', 'w') as f:
-    f.write(c)
+    f.write(body)
 "
 
       - name: Publish or Update GitHub Release
         if: |
           github.event_name == 'release' ||
           (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
-          (github.event_name == 'workflow_dispatch' && inputs.create_release)
+          (github.event_name == 'workflow_dispatch' && (inputs.create_release == true || inputs.create_release == 'true'))
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.prep_release.outputs.tag_name }}
