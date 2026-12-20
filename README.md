@@ -52,21 +52,27 @@
 
 ---
 
-## Сборка и CI/CD
+## Сборка и создание релизов на GitHub
 
-### Автоматическая сборка APK в GitHub Actions
-При каждом push в ветку `main`/`master`, открытии Pull Request или создании тега `v*` запускается workflow [`.github/workflows/android-apk.yml`](.github/workflows/android-apk.yml):
-- прогоняет юнит-тесты и тесты Robolectric (`./gradlew :app:testDebugUnitTest`);
-- собирает `app-debug.apk` и подписанный `app-release.apk`;
-- прикрепляет готовые APK-файлы во вкладку **Actions -> Artifacts** (и в **Releases** при пуше тега `v1.0.0`).
+### Как создать релиз с APK прямо в GitHub (2 простых способа):
+
+1. **В один клик через вкладку Actions (самый удобный):**
+   - Перейдите во вкладку **Actions** в вашем репозитории.
+   - Слева выберите workflow **«Android APK Build & Releases»**.
+   - Нажмите справа кнопку **«Run workflow»**.
+   - При желании укажите тег (по умолчанию `v1.0.0`) и нажмите зелёную кнопку **«Run workflow»**.
+   - GitHub автоматически соберёт APK, создаст официальный релиз во вкладке **Releases**, сформирует красивое описание со всеми новинками и контрольными суммами и прикрепит готовые файлы `ZhivoeSlovo-v1.0.0-release.apk` и `ZhivoeSlovo-v1.0.0-debug.apk`.
+
+2. **Через вкладку Releases:**
+   - Нажмите **Releases -> Draft a new release**.
+   - В поле тега введите, например, `v1.0.0` и нажмите **Publish release**.
+   - GitHub Actions автоматически запустит сборку и добавит готовые APK прямо в этот релиз.
 
 ### Локальная сборка
 ```bash
-git clone https://github.com/OWNER/REPO.git
-cd REPO
-./gradlew :app:testDebugUnitTest :app:assembleDebug
+./gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease
 ```
-Готовый APK появится по пути `app/build/outputs/apk/debug/app-debug.apk`.
+Собранные APK будут доступны в `app/build/outputs/apk/release/` и `app/build/outputs/apk/debug/`.
 
 ---
 

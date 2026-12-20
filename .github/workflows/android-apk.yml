@@ -1,4 +1,4 @@
-name: Android APK Build & Tests
+name: Android APK Build & Releases
 
 on:
   push:
@@ -6,7 +6,30 @@ on:
     tags: [ "v*" ]
   pull_request:
     branches: [ main, master ]
+  release:
+    types: [ published ]
   workflow_dispatch:
+    inputs:
+      create_release:
+        description: 'Создать или обновить GitHub Release с готовыми APK?'
+        type: boolean
+        required: true
+        default: true
+      version_tag:
+        description: 'Тег версии (например: v1.0.0)'
+        type: string
+        required: false
+        default: 'v1.0.0'
+      release_title:
+        description: 'Название релиза'
+        type: string
+        required: false
+        default: 'Живое Слово v1.0.0 — Классическая библиотека и выразительная речь'
+      custom_notes:
+        description: 'Дополнительные заметки к релизу (необязательно)'
+        type: string
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -109,11 +132,148 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-      - name: Publish GitHub Release on version tags
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Prepare Release Metadata and Artifacts
+        id: prep_release
+        if: |
+          github.event_name == 'release' ||
+          (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
+          (github.event_name == 'workflow_dispatch' && inputs.create_release)
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.version_tag }}" ]; then
+            TAG="${{ inputs.version_tag }}"
+          elif [ "${{ github.event_name }}" = "release" ] && [ -n "${{ github.event.release.tag_name }}" ]; then
+            TAG="${{ github.event.release.tag_name }}"
+          elif [ "${{ github.event_name }}" = "push" ] && [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            TAG="${{ github.ref_name }}"
+          else
+            TAG="v1.0.0"
+          fi
+
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.release_title }}" ]; then
+            TITLE="${{ inputs.release_title }}"
+          elif [ "${{ github.event_name }}" = "release" ] && [ -n "${{ github.event.release.name }}" ]; then
+            TITLE="${{ github.event.release.name }}"
+          else
+            TITLE="Живое Слово ${TAG} — Классическая библиотека и выразительная речь"
+          fi
+
+          echo "tag_name=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "release_title=${TITLE}" >> "$GITHUB_OUTPUT"
+
+          mkdir -p release-assets
+          if [ -f "app/build/outputs/apk/release/app-release.apk" ]; then
+            cp app/build/outputs/apk/release/app-release.apk "release-assets/ZhivoeSlovo-${TAG}-release.apk"
+          fi
+          if [ -f "app/build/outputs/apk/debug/app-debug.apk" ]; then
+            cp app/build/outputs/apk/debug/app-debug.apk "release-assets/ZhivoeSlovo-${TAG}-debug.apk"
+          fi
+
+          cd release-assets
+          sha256sum *.apk > sha256sums.txt 2>/dev/null || true
+          cd ..
+
+          cat << 'EOF' > release-assets/release_body.md
+# 📖 Живое Слово — Релиз TAG_PLACEHOLDER
+
+> **Классическая русская и мировая литература, наука и живая выразительная речь в формате настоящей книги на Android.**
+
+---
+EOF
+
+          sed -i "s/TAG_PLACEHOLDER/${TAG}/g" release-assets/release_body.md
+
+          CUSTOM_NOTES="${{ inputs.custom_notes }}"
+          if [ -n "$CUSTOM_NOTES" ]; then
+            cat << EOF >> release-assets/release_body.md
+
+### 📝 Заметки к выпуску:
+${CUSTOM_NOTES}
+
+---
+EOF
+          fi
+
+          cat << 'EOF' >> release-assets/release_body.md
+
+### ✨ Главные возможности и новшества этой версии:
+
+* 📚 **Золотая библиотека шедевров:**
+  * Более **50+ великих произведений** русской и мировой литературы: *«Война и мир»*, *«Анна Каренина»*, *«Братья Карамазовы»*, *«Преступление и наказание»*, *«Граф Монте-Кристо»*, *«Отцы и дети»*, *«Мёртвые души»*, повести Пушкина, рассказы Чехова и Толстого, научные труды Циолковского и Сеченова.
+  * Надёжный загрузчик многотомных произведений из Русской Викитеки и Project Gutenberg — главы скачиваются полностью, без ограничений в 2–3 страницы, с чистой типографикой без HTML-мусора.
+
+* 📖 **Планшетный ридер в духе Apple Books (iOS 6):**
+  * Полноэкранный **двухстраничный книжный разворот** на планшетах с мягким 3D-изгибом страниц при перелистывании.
+  * Точное сохранение места чтения: приложение надёжно запоминает текущий абзац при повороте между портретной и альбомной ориентацией.
+  * 4 типа бумаги (Тёплая, Пергамент, Ночь, Сепия), буквица первой главы и 5 книжных гарнитур (Lora, Literata, PT Serif, System Serif, Manrope).
+
+* ⚡ **Сверхбыстрый запуск и оптимизация для слабых устройств:**
+  * Оптимизировано для плавной работы даже на смартфонах с малым объёмом памяти (включая **Samsung Galaxy S2** на кастомных прошивках Android 17).
+  * Экономное потребление памяти (формат `RGB_565`, дисковый кэш обложек из Википедии и оригинальных книжных гравюр).
+  * Отложенный прогрев TTS — ридер открывается мгновенно, без задержек.
+
+* 🎙 **Выразительная интонационная озвучка (TTS):**
+  * Синтез речи с естественной фразовой интонацией: вопросы выделяются повышением тона, восклицания звучат ярче, многоточия — мягче с паузой вдоха.
+  * Очистка от номеров сносок и раскрытие аббревиатур перед озвучиванием.
+
+* 🌐 **ИИ-переводчик и оформление страниц:**
+  * Быстрый перевод иностранных вставок (французский язык в *«Войне и мире»*) прямо внутри ридера — работает как офлайн, так и через Firebase AI Logic.
+  * Литературный ИИ-редактор: книжная расстановка диалоговых тире, буквы «ё» и генерация краткого содержания главы.
+
+* 🎯 **Тренажёр дикции и речи:**
+  * Интерактивная викторина на русские ударения с подсчётом рекорда серии.
+  * Скороговорки с голосовым прослушиванием и дыхательная гимнастика.
+  * Персональный словарь трудных слов, сохраняемых во время чтения.
+
+* 🏠 **Обновлённая главная полка:**
+  * Виджет **«Продолжить чтение»** с прогресс-баром и быстрым возвратом к последней книге.
+  * Классические деревянные полки, цитата дня и быстрый поиск.
+
+---
+
+### 📦 Файлы релиза для загрузки:
+
+| Файл | Описание |
+| :--- | :--- |
+| **`ZhivoeSlovo-TAG_PLACEHOLDER-release.apk`** | **Рекомендуемая релизная версия** для установки на смартфон или планшет |
+| **`ZhivoeSlovo-TAG_PLACEHOLDER-debug.apk`** | Отладочная версия с логами (для тестирования) |
+
+#### 🔐 Контрольные суммы (SHA-256):
+```
+CHECKSUMS_PLACEHOLDER
+```
+
+---
+
+### 📲 Инструкция по установке на Android:
+1. Загрузите файл **`ZhivoeSlovo-TAG_PLACEHOLDER-release.apk`** на ваше Android-устройство.
+2. Откройте загруженный файл в браузере или файловом менеджере.
+3. При запросе системы выберите **«Разрешить установку из этого источника»**.
+4. Нажмите **«Установить»** и запустите приложение.
+EOF
+
+          sed -i "s/TAG_PLACEHOLDER/${TAG}/g" release-assets/release_body.md
+          python3 -c "
+with open('release-assets/release_body.md', 'r') as f:
+    c = f.read()
+with open('release-assets/sha256sums.txt', 'r') as f:
+    sums = f.read()
+c = c.replace('CHECKSUMS_PLACEHOLDER', sums.strip())
+with open('release-assets/release_body.md', 'w') as f:
+    f.write(c)
+"
+
+      - name: Publish or Update GitHub Release
+        if: |
+          github.event_name == 'release' ||
+          (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
+          (github.event_name == 'workflow_dispatch' && inputs.create_release)
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.prep_release.outputs.tag_name }}
+          name: ${{ steps.prep_release.outputs.release_title }}
+          body_path: release-assets/release_body.md
+          draft: false
+          prerelease: false
           files: |
-            app/build/outputs/apk/debug/*.apk
-            app/build/outputs/apk/release/*.apk
-          generate_release_notes: true
+            release-assets/*.apk
+            release-assets/sha256sums.txt
