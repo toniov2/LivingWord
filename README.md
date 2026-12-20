@@ -5,17 +5,15 @@
 </p>
 
 <p align="center">
-  <a href="../../actions/workflows/android-apk.yml">
-    <img src="https://img.shields.io/github/actions/workflow/status/OWNER/REPO/android-apk.yml?style=for-the-badge&logo=githubactions&label=APK%20Build" alt="APK Build Status" />
-  </a>
+  <img src="https://img.shields.io/badge/APK%20Build-GitHub%20Actions-blue?style=for-the-badge&logo=githubactions" alt="APK Build Status" />
   <img src="https://img.shields.io/badge/Android-7.0%2B%20(API%2024%E2%80%9337)-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Android Min SDK 24 Target 37" />
   <img src="https://img.shields.io/badge/Kotlin-Compose%20M3-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin Jetpack Compose" />
   <img src="https://img.shields.io/badge/Galaxy%20S2%20%2B%20Tablets-Optimized-FF6F00?style=for-the-badge" alt="Low RAM and Tablet Optimized" />
 </p>
 
 <p align="center">
-  <a href="../../actions/workflows/android-apk.yml"><strong>Скачать свежий APK из GitHub Actions</strong></a> ·
-  <a href="../../releases"><strong>Релизы (APK)</strong></a>
+  <a href="./actions"><strong>Скачать свежий APK из GitHub Actions</strong></a> ·
+  <a href="./releases"><strong>Релизы (APK)</strong></a>
 </p>
 
 ---
